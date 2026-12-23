@@ -5,31 +5,12 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -61,24 +42,25 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
             contentPadding = PaddingValues(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("NEXORA", style = MaterialTheme.typography.headlineLarge)
-                    Text("Experimental: not encrypted. Use test messages only.", color = MaterialTheme.colorScheme.error)
+                Card(Modifier.fillMaxWidth()) {
                     NetworkIndicator(
                         state = if (link.peerId != null) NetworkState.CONNECTED else NetworkState.DISCONNECTED,
+                        modifier = Modifier.padding(16.dp),
                         detail = link.status
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val wanted = app.link.requiredPermissions().toMutableList()
-                            if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
-                            permissions.launch(wanted.toTypedArray())
-                        }) { Text("Find phones") }
-                        OutlinedButton(onClick = { app.link.disconnect() }) { Text("Disconnect") }
-                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = {
+                        val wanted = app.link.requiredPermissions().toMutableList()
+                        if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
+                        permissions.launch(wanted.toTypedArray())
+                    }) { Text("Find phones") }
+                    OutlinedButton(onClick = { app.link.disconnect() }) { Text("Disconnect") }
                 }
             }
             if (link.peerId == null) {
@@ -88,9 +70,11 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            item { Text("Conversations", style = MaterialTheme.typography.titleMedium) }
+            item { Text("Conversations", style = MaterialTheme.typography.titleLarge) }
             val ids = (listOfNotNull(link.peerId) + messages.asReversed().map { it.peerId }).distinct()
-            if (ids.isEmpty()) item { Text("Connect to a phone to start a chat.") }
+            if (ids.isEmpty()) item {
+                Card(Modifier.fillMaxWidth()) { Text("Connect to a phone to start a chat.", Modifier.padding(24.dp)) }
+            }
             items(ids, key = { "chat-" + it }) { id ->
                 Card(onClick = { openId = id }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
