@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,20 +23,29 @@ import com.nexora.messaging.MessageStatus
 import com.nexora.ui.components.MessageDeliveryStatus
 import com.nexora.ui.components.NetworkIndicator
 import com.nexora.ui.components.NetworkState
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
     val link by app.link.state.collectAsStateWithLifecycle()
+    val internet by app.online.state.collectAsStateWithLifecycle()
+    val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = null)
     val messages by remember { app.database.messageDao().observeAll() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val peers by remember { app.database.peerDao().observeAll() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newId by rememberSaveable { mutableStateOf("") }
     fun nameOf(id: String) = peers.firstOrNull { it.peerId == id }?.displayName ?: "Unknown"
 
     val permissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { if (app.link.hasPermission()) app.link.findPhones() }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        app.online.connect()
+    }
 
     val open = openId
     if (open == null) {
@@ -46,19 +56,20 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
         ) {
             item {
                 Card(Modifier.fillMaxWidth()) {
-                    NetworkIndicator(
-                        state = if (link.peerId != null) NetworkState.CONNECTED else NetworkState.DISCONNECTED,
-                        modifier = Modifier.padding(16.dp),
-                        detail = link.status
-                    )
+                    Column(Modifier.padding(16.dp)) {
+                        NetworkIndicator(
+                            state = if (link.peerId != null) NetworkState.CONNECTED else NetworkState.DISCONNECTED,
+                            detail = link.status
+                        )
+                        Text(internet)
+                        SelectionContainer { Text("My ID: ${settings?.deviceId.orEmpty()}") }
+                    }
                 }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = {
-                        val wanted = app.link.requiredPermissions().toMutableList()
-                        if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
-                        permissions.launch(wanted.toTypedArray())
+                        permissions.launch(app.link.requiredPermissions())
                     }) { Text("Find phones") }
                     OutlinedButton(onClick = { app.link.disconnect() }) { Text("Disconnect") }
                 }
@@ -70,10 +81,38 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
                     }
                 }
             }
+            item {
+                val id = newId.trim().lowercase()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newId,
+                        onValueChange = { newId = it.take(16) },
+                        label = { Text("Friend’s ID") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            app.scope.launch {
+                                if (peers.none { it.peerId == id }) {
+                                    app.database.peerDao().recordSighting(
+                                        id, "Contact ${id.takeLast(4)}", System.currentTimeMillis()
+                                    )
+                                }
+                            }
+                            newId = ""
+                            openId = id
+                        },
+                        enabled = id.matches(Regex("[0-9a-f]{16}")) && id != settings?.deviceId
+                    ) { Text("Chat") }
+                }
+            }
             item { Text("Conversations", style = MaterialTheme.typography.titleLarge) }
             val ids = (listOfNotNull(link.peerId) + messages.asReversed().map { it.peerId }).distinct()
             if (ids.isEmpty()) item {
-                Card(Modifier.fillMaxWidth()) { Text("Connect to a phone to start a chat.", Modifier.padding(24.dp)) }
+                Card(Modifier.fillMaxWidth()) {
+                    Text("Connect to a phone or enter a friend’s ID to start a chat.", Modifier.padding(24.dp))
+                }
             }
             items(ids, key = { "chat-" + it }) { id ->
                 Card(onClick = { openId = id }, modifier = Modifier.fillMaxWidth()) {
@@ -88,7 +127,11 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
         BackHandler { openId = null }
         DisposableEffect(open) {
             app.link.setOpenChat(open)
-            onDispose { app.link.setOpenChat(null) }
+            app.online.openPeerId = open
+            onDispose {
+                app.link.setOpenChat(null)
+                app.online.openPeerId = null
+            }
         }
         val chat = messages.filter { it.peerId == open }
         val unread = chat.filter { !it.outgoing && it.status != MessageStatus.READ.name }
@@ -97,14 +140,14 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
         LaunchedEffect(resumed, unread.map { it.messageId }) {
-            if (resumed) unread.forEach { app.link.markRead(it.messageId) }
+            if (resumed) unread.forEach { app.online.markRead(open, it.messageId) }
         }
         var draft by rememberSaveable(open) { mutableStateOf("") }
 
         Column(modifier.fillMaxSize().imePadding().padding(16.dp)) {
             TextButton(onClick = { openId = null }) { Text("Back") }
             Text(nameOf(open), style = MaterialTheme.typography.titleLarge)
-            Text(if (link.peerId == open) "Connected" else "Offline: messages will be queued")
+            Text(if (link.peerId == open) "Connected directly" else internet)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true) {
                 items(chat.asReversed(), key = { it.messageId }) { message ->
                     Column(
@@ -126,7 +169,7 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
                 )
                 TextButton(
                     onClick = {
-                        app.link.send(open, draft.trim())
+                        app.online.send(open, draft.trim())
                         draft = ""
                     },
                     enabled = draft.isNotBlank()

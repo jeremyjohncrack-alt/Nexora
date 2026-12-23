@@ -1,6 +1,7 @@
 package com.nexora
 
 import android.app.Application
+import com.nexora.cloud.OnlineMessenger
 import com.nexora.identity.SettingsRepository
 import com.nexora.storage.NexoraDatabase
 import com.nexora.transport.ble.BleDiscovery
@@ -18,6 +19,7 @@ class NexoraApplication : Application() {
     val database by lazy { NexoraDatabase.create(this) }
     val discovery by lazy { BleDiscovery(this, scope, settings, database.peerDao()) }
     val link by lazy { WifiDirectLink(this) }
+    val online by lazy { OnlineMessenger(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -25,14 +27,17 @@ class NexoraApplication : Application() {
         scope.launch {
             database.messageDao().requeueUnacknowledged()
             settings.ensureDeviceId()
+            online.start()
         }
     }
 
     suspend fun clearLocalData() {
         discovery.stop()
         link.disconnect()
+        online.reset()
         database.messageDao().deleteAll()
         database.peerDao().deleteAll()
         settings.reset()
+        online.connect()
     }
 }
