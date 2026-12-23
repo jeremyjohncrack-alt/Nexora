@@ -6,7 +6,6 @@ import com.nexora.storage.NexoraDatabase
 import com.nexora.transport.ble.BleDiscovery
 import com.nexora.transport.wifi.Notifications
 import com.nexora.transport.wifi.WifiDirectLink
-import com.nexora.ui.screens.PostStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +33,6 @@ class NexoraApplication : Application() {
         link.disconnect()
         database.messageDao().deleteAll()
         database.peerDao().deleteAll()
-        PostStore.clear(this)
         settings.reset()
     }
 }
