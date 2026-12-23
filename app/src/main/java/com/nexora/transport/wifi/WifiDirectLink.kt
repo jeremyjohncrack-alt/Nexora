@@ -15,6 +15,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.nexora.NexoraApplication
 import com.nexora.messaging.MessageStatus
+import com.nexora.security.SecureChannel
 import com.nexora.storage.MessageEntity
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -22,6 +23,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.GeneralSecurityException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,8 +45,7 @@ data class LinkState(
 )
 
 /**
- * One Wi-Fi Direct connection to one phone. EXPERIMENTAL: messages are not
- * encrypted and the other phone's ID is not authenticated.
+ * One Wi-Fi Direct connection to one phone, protected by TLS (see SecureChannel).
  * Public methods must be called on the main thread.
  */
 @SuppressLint("MissingPermission")
@@ -58,6 +59,7 @@ class WifiDirectLink(private val app: NexoraApplication) {
 
     private var session: Job? = null
     private var server: ServerSocket? = null
+    /** The raw TCP socket. Closing it is safe on the main thread and ends TLS too. */
     private var socket: Socket? = null
     private var output: DataOutputStream? = null
     private val writeLock = Mutex()
@@ -135,11 +137,11 @@ class WifiDirectLink(private val app: NexoraApplication) {
 
     private fun open(info: WifiP2pInfo) {
         if (session?.isActive == true) return
-        status("Opening chat connection")
+        status("Securing connection")
         session = app.scope.launch {
             try {
-                val s = withContext(Dispatchers.IO) {
-                    if (info.isGroupOwner) {
+                val (tls, remoteId) = withContext(Dispatchers.IO) {
+                    val plain = if (info.isGroupOwner) {
                         ServerSocket(PORT).also { server = it }.use {
                             it.soTimeout = 30_000
                             it.accept()
@@ -147,14 +149,18 @@ class WifiDirectLink(private val app: NexoraApplication) {
                     } else {
                         dial(info)
                     }
+                    socket = plain
+                    plain.soTimeout = 10_000 // Handshake and greeting must be prompt.
+                    SecureChannel.wrap(plain, info.isGroupOwner)
                 }
-                socket = s
-                output = DataOutputStream(s.getOutputStream())
+                output = DataOutputStream(tls.outputStream)
                 val me = app.settings.settings.first { it.deviceId.isNotEmpty() }
-                write(HELLO, me.deviceId, if (me.shareUsername) me.username else "")
-                read(s)
+                write(HELLO, "", if (me.shareUsername) me.username else "")
+                read(tls, remoteId)
             } catch (_: IOException) {
                 // Handled below. The user can reconnect.
+            } catch (_: GeneralSecurityException) {
+                // Key or certificate problem. Never fall back to plain text.
             } finally {
                 if (session === coroutineContext[Job]) close("Connection closed. Tap Disconnect, then retry.")
             }
@@ -175,50 +181,51 @@ class WifiDirectLink(private val app: NexoraApplication) {
         throw IOException("Could not reach the other phone")
     }
 
-    /** Frames are three strings: type, ID, body. */
-    private suspend fun read(s: Socket) {
+    /** Frames are three strings: type, ID, body. remoteId comes from the TLS certificate. */
+    private suspend fun read(s: Socket, remoteId: String) {
         val input = DataInputStream(s.getInputStream())
-        s.soTimeout = 10_000 // The greeting must arrive promptly.
-        var peerId: String? = null
+        var greeted = false
         while (true) {
             val (type, id, body) = withContext(Dispatchers.IO) {
                 Triple(input.readUTF(), input.readUTF(), input.readUTF())
             }
-            val from = peerId
-            if (from == null) {
+            val blocked = app.database.peerDao().observeAll().first()
+                .any { it.peerId == remoteId && it.blocked }
+            if (blocked) return
+            if (!greeted) {
                 if (type != HELLO) return
-                val blocked = app.database.peerDao().observeAll().first()
-                    .any { it.peerId == id && it.blocked }
-                if (blocked) return
-                peerId = id
+                greeted = true
                 s.soTimeout = 0
                 val name = body.ifBlank { "Unnamed device" }
-                app.database.peerDao().recordSighting(id, name, System.currentTimeMillis())
-                _state.update { it.copy(peerId = id, peerName = name, status = "Connected to $name") }
+                app.database.peerDao().recordSighting(remoteId, name, System.currentTimeMillis())
+                _state.update {
+                    it.copy(
+                        peerId = remoteId, peerName = name,
+                        status = "Connected to $name (encrypted). Their ID: $remoteId"
+                    )
+                }
                 startService()
-                messages.pending(id).forEach { transmit(it) }
-                messages.readIncoming(id).forEach { write(READ, it, "") }
+                messages.pending(remoteId).forEach { transmit(it) }
+                messages.readIncoming(remoteId).forEach { write(READ, it, "") }
                 continue
             }
-            // Stop at once if the user blocks this phone while connected.
-            if (app.database.peerDao().observeAll().first().any { it.peerId == from && it.blocked }) return
             when (type) {
                 MSG -> {
                     val added = messages.insert(
                         MessageEntity(
-                            id, from, false, body.take(MAX_TEXT),
+                            id, remoteId, false, body.take(MAX_TEXT),
                             System.currentTimeMillis(), MessageStatus.DELIVERED.name
                         )
                     ) != -1L
                     write(ACK, id, "") // Sent only after the message is stored.
-                    if (visible && openPeerId == from) {
+                    if (visible && openPeerId == remoteId) {
                         markRead(id)
                     } else if (added) {
-                        Notifications.message(app, from, _state.value.peerName)
+                        Notifications.message(app, remoteId, _state.value.peerName)
                     }
                 }
-                ACK -> messages.markDelivered(id, from)
-                READ -> messages.markReadByPeer(id, from)
+                ACK -> messages.markDelivered(id, remoteId)
+                READ -> messages.markReadByPeer(id, remoteId)
             }
         }
     }

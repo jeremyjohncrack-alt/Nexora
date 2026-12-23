@@ -7,11 +7,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nexora.security.SecureChannel
 import java.io.IOException
-import java.security.SecureRandom
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.dataStore by preferencesDataStore(name = "nexora_settings")
 
@@ -19,7 +21,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 data class UserSettings(
     val username: String = "",
-    /** Random install ID. NOT a cryptographic identity; it can be spoofed. */
+    /** Fingerprint of this phone's public key. */
     val deviceId: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val discoverable: Boolean = true,
@@ -46,9 +48,8 @@ class SettingsRepository(private val context: Context) {
     )
 
     suspend fun ensureDeviceId() {
-        context.dataStore.edit {
-            if (it[deviceIdKey] == null) it[deviceIdKey] = newDeviceId()
-        }
+        val id = withContext(Dispatchers.IO) { SecureChannel.myId() }
+        context.dataStore.edit { it[deviceIdKey] = id }
     }
 
     suspend fun setUsername(value: String) { context.dataStore.edit { it[usernameKey] = value.trim() } }
@@ -57,13 +58,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setShareUsername(value: Boolean) { context.dataStore.edit { it[shareNameKey] = value } }
 
     suspend fun reset() {
-        context.dataStore.edit {
-            it.clear()
-            it[deviceIdKey] = newDeviceId()
-        }
+        withContext(Dispatchers.IO) { SecureChannel.deleteKey() }
+        context.dataStore.edit { it.clear() }
+        ensureDeviceId()
     }
-
-    private fun newDeviceId(): String =
-        ByteArray(8).also { SecureRandom().nextBytes(it) }
-            .joinToString("") { "%02x".format(it) }
 }
