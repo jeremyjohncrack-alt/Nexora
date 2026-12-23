@@ -36,7 +36,7 @@ object Notifications {
 
     fun connection(context: Context): Notification =
         builder(context, CONNECTION)
-            .setContentTitle("NEXORA is connected")
+            .setContentTitle("NEXSOREX is connected")
             .setContentText("Listening for messages from the connected phone")
             .setOngoing(true)
             .build()
