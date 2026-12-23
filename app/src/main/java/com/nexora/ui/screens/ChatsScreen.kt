@@ -26,7 +26,12 @@ import com.nexora.ui.components.NetworkState
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
+fun ChatsScreen(
+    app: NexoraApplication,
+    modifier: Modifier = Modifier,
+    startWith: String? = null,
+    onStarted: () -> Unit = {}
+) {
     val link by app.link.state.collectAsStateWithLifecycle()
     val internet by app.online.state.collectAsStateWithLifecycle()
     val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -37,6 +42,13 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var newId by rememberSaveable { mutableStateOf("") }
     fun nameOf(id: String) = peers.firstOrNull { it.peerId == id }?.displayName ?: "Unknown"
+
+    LaunchedEffect(startWith) {
+        if (startWith != null) {
+            openId = startWith
+            onStarted()
+        }
+    }
 
     val permissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -111,7 +123,7 @@ fun ChatsScreen(app: NexoraApplication, modifier: Modifier = Modifier) {
             val ids = (listOfNotNull(link.peerId) + messages.asReversed().map { it.peerId }).distinct()
             if (ids.isEmpty()) item {
                 Card(Modifier.fillMaxWidth()) {
-                    Text("Connect to a phone or enter a friend’s ID to start a chat.", Modifier.padding(24.dp))
+                    Text("Pick someone in Discover or enter a friend’s ID to start a chat.", Modifier.padding(24.dp))
                 }
             }
             items(ids, key = { "chat-" + it }) { id ->

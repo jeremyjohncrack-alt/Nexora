@@ -12,8 +12,8 @@ fun MessageDeliveryStatus(
     modifier: Modifier = Modifier
 ) {
     val label = when (status) {
-        MessageStatus.QUEUED -> "Queued"
-        MessageStatus.SENDING -> "Sending"
+        MessageStatus.QUEUED -> "Queued · sends automatically when online"
+        MessageStatus.SENDING -> "Sent, waiting for delivery"
         MessageStatus.HOP_ACCEPTED -> "Relayed"
         MessageStatus.DELIVERED -> "Delivered"
         MessageStatus.READ -> "Read"
