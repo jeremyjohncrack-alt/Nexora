@@ -6,6 +6,7 @@ import com.nexora.storage.NexoraDatabase
 import com.nexora.transport.ble.BleDiscovery
 import com.nexora.transport.wifi.Notifications
 import com.nexora.transport.wifi.WifiDirectLink
+import com.nexora.ui.screens.PostStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,7 +18,6 @@ class NexoraApplication : Application() {
     val settings by lazy { SettingsRepository(this) }
     val database by lazy { NexoraDatabase.create(this) }
     val discovery by lazy { BleDiscovery(this, scope, settings, database.peerDao()) }
-
     val link by lazy { WifiDirectLink(this) }
 
     override fun onCreate() {
@@ -34,6 +34,7 @@ class NexoraApplication : Application() {
         link.disconnect()
         database.messageDao().deleteAll()
         database.peerDao().deleteAll()
+        PostStore.clear(this)
         settings.reset()
     }
 }
