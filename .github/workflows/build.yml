@@ -19,5 +19,5 @@ jobs:
       - run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: nexora-debug-apk
+          name: nexsorex-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
