@@ -26,6 +26,7 @@
     <application
         android:name=".NexoraApplication"
         android:allowBackup="false"
+        android:icon="@drawable/nexsorex_icon"
         android:label="NEXSOREX"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
