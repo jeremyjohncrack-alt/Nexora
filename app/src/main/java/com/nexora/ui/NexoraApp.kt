@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.nexora.NexoraApplication
 import com.nexora.identity.UserSettings
+import com.nexora.relay.RelaySwitch
 import com.nexora.ui.components.BrandHeader
 import com.nexora.ui.components.WaveBackground
 import com.nexora.ui.screens.ChatsScreen
@@ -54,6 +55,7 @@ fun NexoraApp(app: NexoraApplication, settings: UserSettings) {
         ) { innerPadding ->
             Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
                 if (selected != 3) BrandHeader()
+                if (selected == 1) RelaySwitch(app)
                 val rest = Modifier.weight(1f)
                 when (selected) {
                     0 -> ChatsScreen(app, rest, chatWith) { chatWith = null }
